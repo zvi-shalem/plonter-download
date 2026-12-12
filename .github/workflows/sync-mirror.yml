@@ -1,0 +1,104 @@
+name: Sync PlonterSetup.exe CDN Mirror
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '*/15 * * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-plonter-mirror
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout mirror repo
+        uses: actions/checkout@v4
+
+      - name: Check origin and sync if changed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          CB=$(date +%s)
+          curl -fsSL -H "Cache-Control: no-cache" "https://iseemath.co/plonter_download/version.json?cb=${CB}" -o /tmp/version.json || echo '{}' > /tmp/version.json
+          curl -fsSI -H "Cache-Control: no-cache" "https://iseemath.co/plonter_download/PlonterSetup.exe?direct=1&cb=${CB}" > /tmp/head.txt
+
+          REMOTE_SIZE=$(awk -F': ' 'tolower($1)=="content-length"{gsub(/\r/,"",$2); print $2}' /tmp/head.txt | tail -n 1)
+          REMOTE_ETAG=$(awk -F': ' 'tolower($1)=="etag"{gsub(/\r/,"",$2); print $2}' /tmp/head.txt | tail -n 1)
+          REMOTE_LASTMOD=$(awk -F': ' 'tolower($1)=="last-modified"{gsub(/\r/,"",$2); print $2}' /tmp/head.txt | tail -n 1)
+          VER_NUM=$(jq -r '.version // "unknown"' /tmp/version.json)
+          VER_SIZE=$(jq -r '.setup_size // 0' /tmp/version.json)
+          VER_SHA=$(jq -r '.setup_sha256 // ""' /tmp/version.json)
+
+          echo "Origin HEAD: size=$REMOTE_SIZE etag=$REMOTE_ETAG lastmod=$REMOTE_LASTMOD"
+          echo "version.json: version=$VER_NUM size=$VER_SIZE sha=$VER_SHA"
+
+          if [ -f mirror.json ]; then
+            CUR_SIZE=$(jq -r '.size // 0' mirror.json)
+            CUR_ETAG=$(jq -r '.etag // ""' mirror.json)
+            CUR_SHA=$(jq -r '.sha256 // ""' mirror.json)
+            if [ "$CUR_SIZE" = "$REMOTE_SIZE" ] && [ -n "$REMOTE_ETAG" ] && [ "$CUR_ETAG" = "$REMOTE_ETAG" ]; then
+              if [ -z "$VER_SHA" ] || [ "$VER_SIZE" != "$REMOTE_SIZE" ] || [ "$CUR_SHA" = "$VER_SHA" ]; then
+                echo "Mirror is already up to date (sha=$CUR_SHA, etag=$CUR_ETAG)."
+                exit 0
+              fi
+            fi
+          fi
+
+          echo "Downloading PlonterSetup.exe directly from origin..."
+          curl -fsSL --retry 3 -H "Cache-Control: no-cache" "https://iseemath.co/plonter_download/PlonterSetup.exe?direct=1&cb=${CB}" -o /tmp/PlonterSetup.exe
+          DL_SIZE=$(stat -c%s /tmp/PlonterSetup.exe)
+          DL_SHA=$(sha256sum /tmp/PlonterSetup.exe | awk '{print $1}')
+          echo "Downloaded size=$DL_SIZE sha256=$DL_SHA"
+
+          if [ "$DL_SIZE" -lt 10000000 ]; then
+            echo "ERROR: Downloaded file suspiciously small ($DL_SIZE bytes), aborting."
+            exit 1
+          fi
+          if [ -n "$REMOTE_SIZE" ] && [ "$DL_SIZE" != "$REMOTE_SIZE" ]; then
+            echo "ERROR: Size mismatch ($DL_SIZE != $REMOTE_SIZE), origin may be mid-upload. Will retry next run."
+            exit 1
+          fi
+          if [ "$VER_SIZE" = "$DL_SIZE" ] && [ -n "$VER_SHA" ] && [ "${DL_SHA,,}" != "${VER_SHA,,}" ]; then
+            echo "ERROR: SHA-256 mismatch against version.json ($DL_SHA != $VER_SHA). Aborting."
+            exit 1
+          fi
+
+          SHORT_SHA="${DL_SHA:0:8}"
+          SAFE_VER=$(echo "$VER_NUM" | tr -cd '0-9A-Za-z._-')
+          [ -z "$SAFE_VER" ] && SAFE_VER="build"
+          TAG="v${SAFE_VER}-${SHORT_SHA}"
+          CDN_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/PlonterSetup.exe"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists."
+          else
+            gh release create "$TAG" /tmp/PlonterSetup.exe \
+              --title "Plonter Offline Setup (${SAFE_VER})" \
+              --notes "Auto-mirrored from iseemath.co/plonter_download/. SHA-256: ${DL_SHA}"
+          fi
+
+          jq -n \
+            --arg version "$SAFE_VER" \
+            --arg tag "$TAG" \
+            --arg sha256 "$DL_SHA" \
+            --argjson size "$DL_SIZE" \
+            --arg cdn_url "$CDN_URL" \
+            --arg etag "$REMOTE_ETAG" \
+            --arg last_modified "$REMOTE_LASTMOD" \
+            --arg synced_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{version:$version, tag:$tag, sha256:$sha256, size:$size, cdn_url:$cdn_url, etag:$etag, last_modified:$last_modified, synced_at:$synced_at}' \
+            > mirror.json
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add mirror.json
+          if ! git diff --cached --quiet; then
+            git commit -m "sync: mirror PlonterSetup.exe ${TAG}"
+            git push
+          fi
