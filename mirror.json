@@ -1,10 +1,10 @@
 {
-  "version": "2026.12.13.3",
-  "tag": "v2026.12.13.3-ec8d8b92",
-  "sha256": "ec8d8b923a696ef8bc892111010f2a639f574504662cbe8f9ddd5ba2547b5c83",
-  "size": 97688936,
-  "cdn_url": "https://github.com/zvi-shalem/plonter-download/releases/download/v2026.12.13.3-ec8d8b92/PlonterSetup.exe",
-  "etag": "\"5d29d68-6627fc859f65c\"",
-  "last_modified": "Sun, 13 Dec 2026 08:33:41 GMT",
-  "synced_at": "2026-12-13T08:35:18Z"
+  "version": "2026.12.13.5",
+  "tag": "v2026.12.13.5-b78d6136",
+  "sha256": "b78d6136332afdf93f15e74d7014a22c681c4f9a4bf94ae9c1d6a69c9aa39bc9",
+  "size": 97689313,
+  "cdn_url": "https://github.com/zvi-shalem/plonter-download/releases/download/v2026.12.13.5-b78d6136/PlonterSetup.exe",
+  "etag": "\"5d29ee1-66280714c631f\"",
+  "last_modified": "Sun, 13 Dec 2026 09:20:56 GMT",
+  "synced_at": "2026-12-13T09:22:28Z"
 }
