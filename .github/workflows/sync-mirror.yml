@@ -32,8 +32,8 @@ jobs:
           REMOTE_ETAG=$(awk -F': ' 'tolower($1)=="etag"{gsub(/\r/,"",$2); print $2}' /tmp/head.txt | tail -n 1)
           REMOTE_LASTMOD=$(awk -F': ' 'tolower($1)=="last-modified"{gsub(/\r/,"",$2); print $2}' /tmp/head.txt | tail -n 1)
           VER_NUM=$(jq -r '.version // "unknown"' /tmp/version.json)
-          VER_SIZE=$(jq -r '.setup_size // 0' /tmp/version.json)
-          VER_SHA=$(jq -r '.setup_sha256 // ""' /tmp/version.json)
+          VER_SIZE=$(jq -r '.setup_size // .size // 0' /tmp/version.json)
+          VER_SHA=$(jq -r '.setup_sha256 // .sha256 // ""' /tmp/version.json)
 
           echo "Origin HEAD: size=$REMOTE_SIZE etag=$REMOTE_ETAG lastmod=$REMOTE_LASTMOD"
           echo "version.json: version=$VER_NUM size=$VER_SIZE sha=$VER_SHA"
